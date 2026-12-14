@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimi's AI</title>
+<style>
+body{background:#0b0b0f;color:white;font-family:sans-serif;padding:20px}
+button{padding:10px 15px;background:#00e676;border:none;border-radius:8px;font-weight:bold;cursor:pointer;margin:5px}
+input,textarea{padding:10px;border-radius:8px;border:none;width:90%;margin:5px 0;background:#1a1a22;color:white}
+.tab{display:none}
+.tab.active{display:block}
+.msg{margin:10px 0;padding:15px;border-radius:10px;background:#1a1a22;line-height:1.7;white-space:pre-wrap}
+img{max-width:100%;border-radius:10px}
+#wakeStatus{padding:10px;border-radius:8px;background:#222;margin:10px 0}
+</style>
+</head>
+<body>
+<h2>Nimi's AI 🤖✨</h2>
+<div id="wakeStatus">🎤 Hey Nimi: Click Talk to speak</div>
+<button onclick="talkOnce()" style="background:#ff00aa">🎤 Hold To Talk - Hey Nimi</button>
+<button onclick="speakText('Hi, I am Nimi, I dey here!')">🔊 Test Voice</button>
+<br><br>
+<button onclick="show('chat')">Chat</button>
+<button onclick="show('notes')">Notes</button>
+<button onclick="show('tasks')">Tasks / Calendar</button>
+<button onclick="show('images')">Images 🍌</button>
+
+<div id="chat" class="tab active">
+<div id="chatBox" style="height:300px;overflow-y:auto;border:1px solid #333;padding:10px;border-radius:10px"></div><br>
+<input id="msg" placeholder="Talk to me... e.g create image of a black dog">
+<button onclick="send()">Send</button>
+</div>
+
+<div id="notes" class="tab">
+<h3>My Notes</h3>
+<input id="noteTitle" placeholder="Note title">
+<textarea id="noteContent" placeholder="Write note..."></textarea><br>
+<button onclick="saveNote()">Save Note</button>
+<div id="notesList"></div>
+</div>
+
+<div id="tasks" class="tab">
+<h3>Tasks / Calendar</h3>
+<input id="taskTitle" placeholder="Task e.g Learn Nmap">
+<input id="taskDate" type="date">
+<button onclick="saveTask()">Add Task</button>
+<div id="tasksList"></div>
+</div>
+
+<div id="images" class="tab">
+<h3>Nano Banana 🍌 - Create / Edit Image</h3>
+<input id="imgPrompt" placeholder="e.g Make a cartoon of a black dog"><br>
+<input type="file" id="imgFile" accept="image/*"><br>
+<button onclick="genImage()">Generate / Edit Image</button>
+<p id="imgStatus"></p>
+<div id="imgResult"></div>
+</div>
+
+<script>
+function show(id){
+  document.querySelectorAll('.tab').forEach(function(t){ t.classList.remove('active'); });
+  document.getElementById(id).classList.add('active');
+  if(id==='notes') loadNotes();
+  if(id==='tasks') loadTasks();
+}
+function format(t){
+  if(!t) return "";
+  return t.replace(/\*\*(.*?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
+}
+function speakText(text){
+  if(!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1;
+  u.pitch = 1;
+  window.speechSynthesis.speak(u);
+}
+function talkOnce(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ alert("Use Chrome for desktop, this browser no support voice"); return; }
+  const r = new SR();
+  r.lang = "en-NG";
+  r.interimResults = false;
+  document.getElementById('wakeStatus').innerText = "🎤 Listening... Talk now!";
+  document.getElementById('wakeStatus').style.background = "#ff00aa";
+  document.getElementById('wakeStatus').style.color = "white";
+  speakText("I am listening");
+  r.onresult = function(e){
+    const text = e.results[0][0].transcript;
+    document.getElementById('wakeStatus').innerText = "You said: " + text;
+    let clean = text.toLowerCase().replace("hey nimi","").replace("hey nini","").replace("hey me","").trim();
+    if(!clean) clean = text;
+    document.getElementById('msg').value = clean;
+    sendWithVoice(clean);
+  };
+  r.onerror = function(e){
+    document.getElementById('wakeStatus').innerText = "Voice error: " + e.error + " - Click lock icon for Chrome > Allow Microphone, then refresh.";
+    alert("Voice error: " + e.error + ". Click lock icon for Chrome > Allow Microphone, then refresh.");
+  };
+  r.onend = function(){ document.getElementById('wakeStatus').innerText = "🎤 Done listening. Click Talk again."; };
+  try{ r.start(); }catch(err){ alert("Allow mic first"); }
+}
+async function sendWithVoice(text){
+  document.getElementById('chatBox').innerHTML += '<div class="msg"><b>You (voice):</b><br>' + text + '</div>';
+  const res = await fetch('/.netlify/functions/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})});
+  const d = await res.json();
+  let imgHtml = d.image ? '<br><img src="' + d.image + '">' : "";
+  document.getElementById('chatBox').innerHTML += '<div class="msg"><b>AI:</b><br>' + format(d.reply) + imgHtml + '</div>';
+  if(d.image) speakText("Here is your image!");
+  else speakText(d.reply.slice(0,200));
+}
+async function send(){
+  const i = document.getElementById('msg');
+  const text = i.value;
+  if(!text) return;
+  document.getElementById('chatBox').innerHTML += '<div class="msg"><b>You:</b><br>' + text + '</div>';
+  i.value = "Thinking...";
+  const res = await fetch('/.netlify/functions/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})});
+  const d = await res.json();
+  let imgHtml = d.image ? '<br><img src="' + d.image + '">' : "";
+  document.getElementById('chatBox').innerHTML += '<div class="msg"><b>AI:</b><br>' + format(d.reply) + imgHtml + '</div>';
+  i.value = "";
+  document.getElementById('chatBox').scrollTop = document.getElementById('chatBox').scrollHeight;
+}
+async function saveNote(){
+  const t = document.getElementById('noteTitle').value;
+  const c = document.getElementById('noteContent').value;
+  if(!t && !c) return alert('Type note first');
+  await fetch('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,content:c})});
+  alert('Note saved!');
+  loadNotes();
+}
+async function loadNotes(){
+  const d = await fetch('/api/notes').then(function(r){ return r.json(); });
+  document.getElementById('notesList').innerHTML = d.map(function(n){ return '<div class="msg"><b>' + (n.title||'') + '</b><br>' + (n.content||'') + '</div>'; }).join('');
+}
+async function saveTask(){
+  const t = document.getElementById('taskTitle').value;
+  const dt = document.getElementById('taskDate').value;
+  if(!t) return alert('Type task');
+  await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,due_date:dt})});
+  alert('Task saved!');
+  loadTasks();
+}
+async function loadTasks(){
+  const d = await fetch('/api/tasks').then(function(r){ return r.json(); });
+  document.getElementById('tasksList').innerHTML = d.map(function(n){ return '<div class="msg">✅ ' + n.title + ' - ' + (n.due_date||'') + '</div>'; }).join('');
+}
+async function genImage(){
+  const prompt = document.getElementById('imgPrompt').value;
+  if(!prompt) return alert('Type prompt first');
+  document.getElementById('imgStatus').innerText = "Banana dey cook your image... 🍌⏳";
+  let base64 = null;
+  const f = document.getElementById('imgFile').files[0];
+  if(f){
+    base64 = await new Promise(function(resolve){
+      const r = new FileReader();
+      r.onload = function(){ resolve(r.result.split(',')[1]); };
+      r.readAsDataURL(f);
+    });
+  }
+  const res = await fetch('/api/image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt, imageBase64:base64})});
+  const d = await res.json();
+  if(d.image){
+    document.getElementById('imgResult').innerHTML = '<img src="' + d.image + '"><p>' + (d.text||'') + '</p>';
+    document.getElementById('imgStatus').innerText = "Done! ✨";
+  } else {
+    document.getElementById('imgStatus').innerText = "Error: " + (d.error || "No image");
+  }
+}
+</script>
+</body>
+</html>
